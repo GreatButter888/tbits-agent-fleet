@@ -11,14 +11,16 @@ import verify
 class SyncTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.home = Path(self.tmp.name)
+        self.home = Path(self.tmp.name).resolve()
 
     def tearDown(self):
         self.tmp.cleanup()
 
+    def install(self):
+        return sync.apply(self.home, sync.plan(self.home))
+
     def test_install_links_every_skill_and_is_idempotent(self):
-        self.assertTrue(sync.plan(self.home))
-        sync.apply(self.home, sync.plan(self.home))
+        self.install()
         self.assertEqual(sync.plan(self.home), [])
         for folder in sync.SKILLS.iterdir():
             if (folder / "SKILL.md").is_file():
@@ -29,38 +31,38 @@ class SyncTest(unittest.TestCase):
         old = self.home / ".claude/skills" / name
         old.mkdir(parents=True)
         (old / "SKILL.md").write_text("old copy")
-        backup = sync.apply(self.home, sync.plan(self.home))
+        backup = self.install()
         self.assertEqual((backup / ".claude/skills" / name / "SKILL.md").read_text(), "old copy")
         self.assertTrue(old.is_symlink())
 
     def test_unrelated_skills_are_left_alone(self):
         mine = self.home / ".claude/skills/synced"
         mine.mkdir(parents=True)
-        sync.apply(self.home, sync.plan(self.home))
+        other = self.home / ".claude/skills/from-another-repo"
+        other.symlink_to(self.home)  # a link that points somewhere else
+        self.install()
         self.assertTrue(mine.is_dir() and not mine.is_symlink())
+        self.assertTrue(other.is_symlink())
 
     def test_removed_skill_link_is_cleaned_up(self):
         stale = self.home / ".claude/skills/gone"
         stale.parent.mkdir(parents=True)
         stale.symlink_to(sync.SKILLS / "gone")
-        actions = {c["path"]: c["action"] for c in sync.plan(self.home)}
-        self.assertEqual(actions[str(stale)], "remove")
-        sync.apply(self.home, sync.plan(self.home))
+        self.install()
         self.assertFalse(os.path.lexists(stale))
-
 
     def test_goose_hints_only_when_goose_is_set_up(self):
         hints = self.home / ".config/goose/.goosehints"
-        sync.apply(self.home, sync.plan(self.home))
+        self.install()
         self.assertFalse(os.path.lexists(hints))
         (self.home / ".config/goose").mkdir(parents=True)
-        sync.apply(self.home, sync.plan(self.home))
+        self.install()
         self.assertEqual(Path(os.readlink(hints)), sync.INSTRUCTIONS)
         self.assertEqual(Path(os.readlink(self.home / ".claude/CLAUDE.md")), sync.INSTRUCTIONS)
 
 
 class VerifyTest(unittest.TestCase):
-    def test_repo_skills_pass(self):
+    def test_repo_passes(self):
         self.assertEqual(verify.check(), [])
 
 

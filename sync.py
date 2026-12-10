@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Link this repo's skills and global instructions into each AI tool.
+"""Skill fleet: link this repo's skills and global instructions into each AI tool.
 
-  Claude Code  skills -> ~/.claude/skills/<name>
-               instructions.md -> ~/.claude/CLAUDE.md
+  Claude Code  skills/<name>    -> ~/.claude/skills/<name>
+               instructions.md  -> ~/.claude/CLAUDE.md
   Goose        reads ~/.claude/skills itself (Skills extension)
-               instructions.md -> ~/.config/goose/.goosehints
+               instructions.md  -> ~/.config/goose/.goosehints
                (only when ~/.config/goose exists, i.e. Goose is set up)
+
+Owns only those paths. Other entries in ~/.claude/skills (yours, or Claude's
+own synced/ folder) are never touched. Agent folders live in a separate project.
 
 Dry run by default: prints what would change and exits 1 if anything would.
 Pass --install to apply. Anything replaced is moved to
@@ -27,6 +30,13 @@ SKILLS = ROOT / "skills"
 INSTRUCTIONS = ROOT / "instructions.md"
 
 
+def points_into_repo(link: Path) -> bool:
+    target = Path(os.readlink(link))
+    if not target.is_absolute():
+        target = link.parent / target
+    return target == ROOT or ROOT in target.parents
+
+
 def planned_links(home: Path) -> list[tuple[Path, Path]]:
     """(link location, repo source) pairs this fleet owns."""
     pairs = []
@@ -41,19 +51,12 @@ def planned_links(home: Path) -> list[tuple[Path, Path]]:
 
 
 def stale_links(home: Path, wanted: set[Path]) -> list[Path]:
-    """Symlinks in ~/.claude/skills pointing into this repo whose skill no longer exists."""
+    """Skill links that point into this repo but whose skill was removed."""
     root = home / ".claude/skills"
     if not root.is_dir():
         return []
-    stale = []
-    for entry in root.iterdir():
-        if entry.is_symlink() and entry not in wanted:
-            target = Path(os.readlink(entry))
-            if not target.is_absolute():
-                target = entry.parent / target
-            if ROOT in target.parents or target == ROOT:
-                stale.append(entry)
-    return stale
+    return [entry for entry in sorted(root.iterdir())
+            if entry.is_symlink() and entry not in wanted and points_into_repo(entry)]
 
 
 def plan(home: Path) -> list[dict]:
@@ -72,7 +75,7 @@ def plan(home: Path) -> list[dict]:
 def apply(home: Path, changes: list[dict]) -> Path | None:
     if not changes:
         return None
-    backup = home / ".agent-fleet/backups" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup = home / ".agent-fleet/backups" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     for change in changes:
         path = Path(change["path"])
         if change["action"] in ("replace", "remove"):
