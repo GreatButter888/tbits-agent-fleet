@@ -5,8 +5,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.9"
-      - run: python verify.py
-      - run: python -m unittest -v
+      - run: python3 --version
+      - run: python3 verify.py
+      - run: python3 -m unittest -v
